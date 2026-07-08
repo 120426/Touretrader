@@ -83,15 +83,20 @@
             padding: 5px 10px; border-radius: 5px; 
             font-family: 'Roboto', sans-serif; font-size: 14px; color: #fff; 
             border: 1px solid rgba(255,255,255,0.2); 
-            transition: background-color 0.3s, border-color 0.3s;
+            z-index: 5; transition: background-color 0.3s, border-color 0.3s;
         }
         .live-price.price-up { background: rgba(0, 230, 118, 0.8); border-color: var(--green); }
         .live-price.price-down { background: rgba(255, 61, 0, 0.8); border-color: var(--red); }
+
+        /* Chart View Switcher Toggle */
+        .chart-toggle-box { position: absolute; top: 10px; left: 10px; display: flex; gap: 5px; z-index: 5; background: rgba(0,0,0,0.5); padding: 4px; border-radius: 6px; }
+        .chart-toggle-btn { background: transparent; border: none; color: var(--text-sub); font-size: 12px; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-weight: 600; }
+        .chart-toggle-btn.active { background: var(--primary); color: white; }
         
         #trade-timer-overlay { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(41, 98, 255, 0.9); padding: 5px 15px; border-radius: 20px; font-weight: bold; font-size: 14px; display: none; z-index: 10; }
 
-        .controls-row { display: flex; gap: 10px; margin-bottom: 15px; }
-        .control-pill { background: var(--bg-card); flex: 1; padding: 8px; border-radius: 6px; text-align: center; font-size: 12px; color: var(--text-sub); cursor: pointer; border: 1px solid transparent; }
+        .controls-row { display: flex; gap: 6px; margin-bottom: 15px; overflow-x: auto; padding-bottom: 4px; }
+        .control-pill { background: var(--bg-card); flex: 1; min-width: 60px; padding: 8px 4px; border-radius: 6px; text-align: center; font-size: 11px; color: var(--text-sub); cursor: pointer; border: 1px solid transparent; white-space: nowrap; }
         .control-pill.active { border-color: var(--primary); color: white; background: rgba(41, 98, 255, 0.1); }
 
         .trade-actions { display: flex; gap: 15px; margin-top: 10px; position: relative; }
@@ -181,13 +186,20 @@
                 </div>
 
                 <div class="graph-container">
+                    <div class="chart-toggle-box">
+                        <button class="chart-toggle-btn active" id="toggle-line" onclick="setChartType('line')">Line</button>
+                        <button class="chart-toggle-btn" id="toggle-candle" onclick="setChartType('candle')">Candle</button>
+                    </div>
                     <canvas id="tradeChart"></canvas>
                     <div class="live-price" id="live-price-display">0.00</div>
                     <div id="trade-timer-overlay"><i class="fa-regular fa-clock"></i> <span id="timer-val">0s</span></div>
                 </div>
                 
                 <div class="controls-row">
-                    <div class="control-pill active" id="time-60" onclick="setTime(60)">1 min</div>
+                    <div class="control-pill active" id="time-5" onclick="setTime(5)">5 sec</div>
+                    <div class="control-pill" id="time-10" onclick="setTime(10)">10 sec</div>
+                    <div class="control-pill" id="time-30" onclick="setTime(30)">30 sec</div>
+                    <div class="control-pill" id="time-60" onclick="setTime(60)">1 min</div>
                     <div class="control-pill" id="time-120" onclick="setTime(120)">2 min</div>
                     <div class="control-pill" id="time-300" onclick="setTime(300)">5 min</div>
                 </div>
@@ -366,10 +378,10 @@
         
         let assetsState = {};
         let currentAsset = assetsList[0]; 
-        const maxPoints = 50; 
+        const maxPoints = 40; 
 
         let graphTrend = "MEDIUM"; 
-        let selectedTime = 60;
+        let selectedTime = 5;
         let isTrading = false;
         let currentTradeKey = null;
         let currentLiveTradeNodeKey = null;
@@ -377,6 +389,7 @@
         let adminPaymentLinks = { default: "", 50: "", 100: "", 150: "", 500: "" };
         let isMarketOpen = true; 
         let isAutoMode = false;
+        let currentChartType = "line";
 
         let entryPrice = 0;
         let tradeDirection = ""; 
@@ -490,45 +503,68 @@
             loadHistory();
         }
 
+        function setChartType(type) {
+            currentChartType = type;
+            document.getElementById('toggle-line').classList.toggle('active', type === 'line');
+            document.getElementById('toggle-candle').classList.toggle('active', type === 'candle');
+        }
+
         function initAllGraphs() {
             canvas.width = canvas.parentElement.offsetWidth;
             canvas.height = canvas.parentElement.offsetHeight;
             assetsList.forEach(asset => {
                 let history = []; let tempPrice = asset.basePrice;
                 for(let i=0; i<maxPoints; i++) {
-                    let volatility = asset.basePrice * 0.0055; 
-                    tempPrice += (Math.random() * volatility * 2) - volatility;
-                    history.push(tempPrice);
+                    let volatility = asset.basePrice * 0.0035; 
+                    let open = tempPrice;
+                    let close = tempPrice + ((Math.random() * volatility * 2) - volatility);
+                    let high = Math.max(open, close) + (Math.random() * volatility * 0.4);
+                    let low = Math.min(open, close) - (Math.random() * volatility * 0.4);
+                    
+                    history.push({ open, high, low, close });
+                    tempPrice = close;
                 }
                 assetsState[asset.name] = { currentPrice: tempPrice, targetPrice: tempPrice, history: history };
             });
             requestAnimationFrame(renderLoop);
-            setInterval(() => { updateAllTargets(); }, 10000);
+            setInterval(() => { updateAllTargets(); }, 1500);
         }
 
         function updateAllTargets() {
             assetsList.forEach(asset => {
                 let state = assetsState[asset.name];
-                let volatility = state.currentPrice * 0.0005; let change = 0;
+                if (!state) return;
+                let volatility = state.currentPrice * 0.002; let change = 0;
                 if(asset.name === currentAsset.name && !isAutoMode) {
-                    if (graphTrend === "UP") change = (Math.random() * volatility) + (volatility * 0.5); 
-                    else if (graphTrend === "DOWN") change = -(Math.random() * volatility) - (volatility * 0.5); 
+                    if (graphTrend === "UP") change = (Math.random() * volatility) + (volatility * 0.3); 
+                    else if (graphTrend === "DOWN") change = -(Math.random() * volatility) - (volatility * 0.3); 
                     else change = (Math.random() * volatility * 2) - volatility;
                 } else { change = (Math.random() * volatility * 2) - volatility; }
-                state.targetPrice = state.currentPrice + change;
-                state.history.push(state.targetPrice);
+                
+                let open = state.currentPrice;
+                let close = open + change;
+                let high = Math.max(open, close) + (Math.random() * volatility * 0.4);
+                let low = Math.min(open, close) - (Math.random() * volatility * 0.4);
+
+                state.targetPrice = close;
+                state.history.push({ open, high, low, close });
                 if(state.history.length > maxPoints) state.history.shift();
             });
         }
 
         function renderLoop() {
             if (!assetsState[currentAsset.name]) return requestAnimationFrame(renderLoop);
+            
             assetsList.forEach(asset => {
                 let state = assetsState[asset.name];
-                if(state) {
+                if(state && state.history.length > 0) {
                     const diff = state.targetPrice - state.currentPrice;
-                    if(Math.abs(diff) > 0.000001) state.currentPrice += diff * 0.05; else state.currentPrice = state.targetPrice;
-                    if(state.history.length > 0) state.history[state.history.length - 1] = state.currentPrice;
+                    if(Math.abs(diff) > 0.000001) {
+                        state.currentPrice += diff * 0.15;
+                    } else {
+                        state.currentPrice = state.targetPrice;
+                    }
+                    state.history[state.history.length - 1].close = state.currentPrice;
                 }
             });
 
@@ -537,45 +573,80 @@
             const priceEl = document.getElementById('live-price-display');
             priceEl.innerText = activeState.currentPrice.toFixed(decimals);
             
-            let isGoingUp = true;
-            if(activeState.history.length >= 2) isGoingUp = activeState.currentPrice >= activeState.history[activeState.history.length - 2];
+            let currentCandle = activeState.history[activeState.history.length - 1];
+            let isGoingUp = currentCandle.close >= currentCandle.open;
+            
             if(isGoingUp) { priceEl.classList.remove('price-down'); priceEl.classList.add('price-up'); } 
             else { priceEl.classList.remove('price-up'); priceEl.classList.add('price-down'); }
 
-            drawAreaGraph(activeState.history, isGoingUp);
+            drawGraph(activeState.history, isGoingUp);
             requestAnimationFrame(renderLoop);
         }
 
-        function drawAreaGraph(history, isGoingUp) {
+        function drawGraph(history, isGoingUp) {
             const w = canvas.width; const h = canvas.height;
             ctx.clearRect(0, 0, w, h);
             if(!history || history.length < 2) return;
+
             let minVal = Infinity; let maxVal = -Infinity;
-            history.forEach(p => { if(p < minVal) minVal = p; if(p > maxVal) maxVal = p; });
-            const range = maxVal - minVal || 1; const padding = range * 0.4;
+            history.forEach(c => {
+                if(c.low < minVal) minVal = c.low;
+                if(c.high > maxVal) maxVal = c.high;
+            });
+            const range = maxVal - minVal || 1; const padding = range * 0.2;
             const yMin = minVal - padding; const yMax = maxVal + padding;
 
             ctx.strokeStyle = '#222'; ctx.lineWidth = 1; ctx.beginPath();
             for(let i=0; i<h; i+=50) { ctx.moveTo(0, i); ctx.lineTo(w, i); } ctx.stroke();
 
-            ctx.beginPath(); const stepX = w / (maxPoints - 1);
-            history.forEach((price, index) => {
-                const x = index * stepX; const y = h - ((price - yMin) / (yMax - yMin)) * h;
-                if(index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-            });
-            ctx.save(); const lastX = (history.length - 1) * stepX; const lastY = h - ((history[history.length-1] - yMin) / (yMax - yMin)) * h;
-            ctx.lineTo(lastX, h); ctx.lineTo(0, h); ctx.lineTo(0, h); ctx.closePath();
-            const gradient = ctx.createLinearGradient(0, 0, 0, h);
-            gradient.addColorStop(0, 'rgba(41, 98, 255, 0.4)'); gradient.addColorStop(1, 'rgba(41, 98, 255, 0.0)');
-            ctx.fillStyle = gradient; ctx.fill(); ctx.restore();
+            const stepX = w / (maxPoints - 1);
 
-            ctx.lineWidth = 3; ctx.strokeStyle = isGoingUp ? '#00e676' : '#ff3d00'; ctx.stroke();
+            if (currentChartType === 'line') {
+                ctx.beginPath();
+                history.forEach((c, index) => {
+                    const x = index * stepX; const y = h - ((c.close - yMin) / (yMax - yMin)) * h;
+                    if(index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                });
+                ctx.save(); 
+                const lastX = (history.length - 1) * stepX; 
+                const lastY = h - ((history[history.length-1].close - yMin) / (yMax - yMin)) * h;
+                ctx.lineTo(lastX, h); ctx.lineTo(0, h); ctx.closePath();
+                const gradient = ctx.createLinearGradient(0, 0, 0, h);
+                gradient.addColorStop(0, 'rgba(41, 98, 255, 0.3)'); gradient.addColorStop(1, 'rgba(41, 98, 255, 0.0)');
+                ctx.fillStyle = gradient; ctx.fill(); ctx.restore();
+
+                ctx.lineWidth = 2.5; ctx.strokeStyle = isGoingUp ? '#00e676' : '#ff3d00'; ctx.stroke();
+            } else {
+                // CANDLE CHART
+                const candleWidth = Math.max(2, (w / maxPoints) * 0.6);
+                history.forEach((c, index) => {
+                    const x = index * stepX;
+                    const yOpen = h - ((c.open - yMin) / (yMax - yMin)) * h;
+                    const yClose = h - ((c.close - yMin) / (yMax - yMin)) * h;
+                    const yHigh = h - ((c.high - yMin) / (yMax - yMin)) * h;
+                    const yLow = h - ((c.low - yMin) / (yMax - yMin)) * h;
+                    
+                    const candleColor = c.close >= c.open ? '#00e676' : '#ff3d00';
+                    ctx.strokeStyle = candleColor;
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.moveTo(x, yHigh);
+                    ctx.lineTo(x, yLow);
+                    ctx.stroke();
+
+                    ctx.fillStyle = candleColor;
+                    const top = Math.min(yOpen, yClose);
+                    const bottom = Math.max(yOpen, yClose);
+                    const height = Math.max(2, bottom - top);
+                    ctx.fillRect(x - candleWidth / 2, top, candleWidth, height);
+                });
+            }
             
-            ctx.beginPath(); ctx.arc(lastX, lastY, 5, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-            ctx.beginPath(); ctx.arc(lastX, lastY, 10, 0, Math.PI * 2); 
-            ctx.fillStyle = isGoingUp ? 'rgba(0, 230, 118, 0.3)' : 'rgba(255, 61, 0, 0.3)'; ctx.fill();
-            
-            ctx.strokeStyle = '#fff'; ctx.setLineDash([5, 5]); ctx.lineWidth = 1; 
+            const lastX = (history.length - 1) * stepX; 
+            const lastY = h - ((history[history.length-1].close - yMin) / (yMax - yMin)) * h;
+
+            ctx.beginPath(); ctx.arc(lastX, lastY, 4, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+            ctx.strokeStyle = '#fff'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; 
             ctx.beginPath(); ctx.moveTo(0, lastY); ctx.lineTo(w, lastY); ctx.stroke(); ctx.setLineDash([]);
 
             if(isTrading) {
@@ -671,6 +742,7 @@
             const liveTradeData = { userName: currentUser.name, userId: currentUserId, amount: tradeAmount, asset: currentAsset.name, direction: tradeDirection, duration: selectedTime, timestamp: firebase.database.ServerValue.TIMESTAMP };
             const newTradeRef = db.ref('active_live_trades').push(liveTradeData); currentLiveTradeNodeKey = newTradeRef.key;
             document.getElementById('trade-timer-overlay').style.display = 'block'; let timeLeft = selectedTime;
+            
             const formatTimer = (s) => (s >= 60 ? Math.floor(s/60) + 'm ' + (s%60) + 's' : s + 's');
             document.getElementById('timer-val').innerText = formatTimer(timeLeft);
             timerInterval = setInterval(() => {
